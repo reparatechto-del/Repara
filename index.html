@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Repara Tech - Sistema de O.S.</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="assets/logo.png">
+<meta name="theme-color" content="#121212">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+:root{
+  --bg:#121212; --surface:#1f1f1f; --card:#242424; --text:#ffffff; --muted:#bdbdbd;
+  --accent:#d6342a; --border:#333;
+}
+*{box-sizing:border-box} html,body{height:100%} body{margin:0;font-family:Inter,system-ui;
+background:var(--bg);color:var(--text)}
+.header{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--border);
+position:sticky;top:0;background:var(--surface);z-index:10}
+.header img{width:36px;height:36px;border-radius:8px}
+.header .brand{font-weight:700;letter-spacing:.4px}
+.container{max-width:980px;margin:0 auto;padding:20px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px}
+h1,h2,h3{margin:0 0 10px 0}
+label{display:block;font-size:.9rem;color:var(--muted);margin-bottom:6px}
+input,select,textarea{width:100%;padding:12px;border-radius:10px;border:1px solid var(--border);
+background:#181818;color:var(--text);outline:none}
+textarea{min-height:80px;resize:vertical}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.btn{padding:10px 14px;border:1px solid var(--border);background:#181818;color:var(--text);
+border-radius:10px;cursor:pointer;font-weight:600}
+.btn.primary{background:var(--accent);border-color:#aa2a22}
+.table{width:100%;border-collapse:collapse;margin-top:8px}
+.table th,.table td{border-bottom:1px solid var(--border);padding:10px;text-align:left;font-size:.95rem}
+.status{padding:4px 8px;border-radius:999px;font-size:.8rem;border:1px solid var(--border);background:#181818}
+.status.aberta{color:#ffd166;border-color:#665c23}
+.status.andamento{color:#8ecae6;border-color:#2b3a46}
+.status.finalizada{color:#95d5b2;border-color:#2f4f3f}
+.notice{font-size:.9rem;color:var(--muted)} .login{max-width:420px;margin:40px auto}
+.footer{color:var(--muted);text-align:center;margin:24px 0}
+hr{border:0;border-top:1px solid var(--border);margin:14px 0} .badge{margin-left:auto}
+</style>
+</head>
+<body>
+<header class="header">
+  <img src="assets/logo.png" alt="Repara Tech logo">
+  <div class="brand">Repara Tech • Sistema de O.S.</div>
+  <div class="badge" id="pwaStatus">PWA</div>
+</header>
+
+<div class="container" id="app"></div>
+<footer class="footer">© Repara Tech — Assistência Técnica Especializada</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/signature_pad@4.1.7/dist/signature_pad.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script>
+const ADMIN_EMAIL = "reparatech.to@gmail.com";
+const ADMIN_PASS = "Clientevip2024";
+const S = { get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},
+            set(k,v){localStorage.setItem(k,JSON.stringify(v))}, del(k){localStorage.removeItem(k)} };
+const state = { session:S.get('session',null), clientes:S.get('clientes',[]), ordens:S.get('ordens',[]) };
+const $app = document.getElementById('app');
+function el(t,a={},c=[]){const n=document.createElement(t);
+  Object.entries(a).forEach(([k,v])=>{if(k==='class')n.className=v;else if(k==='html')n.innerHTML=v;
+  else if(k.startsWith('on'))n.addEventListener(k.slice(2),v);else n.setAttribute(k,v)});
+  (Array.isArray(c)?c:[c]).filter(Boolean).forEach(x=>{if(typeof x==='string')n.appendChild(document.createTextNode(x));else n.appendChild(x)});
+  return n}
+function setView(n){$app.innerHTML='';$app.appendChild(n)}
+function LoginView(){const box=el('div',{class:'login card'});
+  const remember=el('input',{type:'checkbox'});
+  const email=el('input',{type:'email',placeholder:'E-mail',value:S.get('rememberEmail',ADMIN_EMAIL)||''});
+  const pass=el('input',{type:'password',placeholder:'Senha'});
+  const btn=el('button',{class:'btn primary',onclick:doLogin},'Entrar');
+  const forgot=el('button',{class:'btn',onclick:resetPass},'Esqueci minha senha');
+  function doLogin(){if(email.value.trim().toLowerCase()===ADMIN_EMAIL && pass.value===ADMIN_PASS){
+      state.session={email:email.value.trim().toLowerCase(),remember:remember.checked};S.set('session',state.session);
+      if(remember.checked) S.set('rememberEmail', email.value.trim().toLowerCase()); HomeView();
+    } else alert('E-mail ou senha inválidos.')}
+  function resetPass(){alert('Redefinição: envie e-mail para reparatech.to@gmail.com (versão local).')}
+  box.appendChild(el('h2',{},'Entrar no Sistema'));
+  box.appendChild(el('label',{},'E-mail')); box.appendChild(email);
+  box.appendChild(el('label',{},'Senha')); box.appendChild(pass);
+  box.appendChild(el('div',{class:'actions'},[el('label',{style:'display:flex;align-items:center;gap:8px'},[remember,'Lembrar e manter conectado'])]));
+  box.appendChild(el('div',{class:'actions'},[btn,forgot])); setView(box) }
+function HomeView(){ if(!state.session) return LoginView();
+  const wrap=el('div',{});
+  const quick=el('div',{class:'card'},[el('h2',{},'Painel de Ordens de Serviço'),
+    el('div',{class:'actions'},[el('button',{class:'btn primary',onclick:NovaOSView},'Nova O.S.'),
+      el('button',{class:'btn',onclick:NovoClienteView},'Novo Cliente'), el('span',{class:'notice'},'Use os botões para começar.')])]);
+  const list=el('div',{class:'card'}); list.appendChild(el('h3',{},'Ordens de Serviço'));
+  const table=el('table',{class:'table'}); table.innerHTML='<thead><tr><th>#</th><th>Cliente</th><th>Equipamento</th><th>Status</th><th>Valor (R$)</th><th></th></tr></thead>';
+  const tb=el('tbody'); state.ordens.forEach(o=>{const tr=el('tr',{});
+    tr.appendChild(el('td',{},String(o.numero).padStart(4,'0')));
+    tr.appendChild(el('td',{},o.clienteNome));
+    tr.appendChild(el('td',{},o.equipamento));
+    tr.appendChild(el('td',{},el('span',{class:'status '+o.status.toLowerCase()},o.status)));
+    tr.appendChild(el('td',{},(Number(o.valor)||0).toFixed(2)));
+    tr.appendChild(el('td',{},el('button',{class:'btn',onclick:()=>VerOSView(o.numero)},'Abrir')));
+    tb.appendChild(tr)}); table.appendChild(tb); list.appendChild(table);
+  const listC=el('div',{class:'card'}); listC.appendChild(el('h3',{},'Clientes'));
+  const tableC=el('table',{class:'table'}); tableC.innerHTML='<thead><tr><th>Nome</th><th>Telefone</th><th>Data nasc.</th><th>CPF</th><th>Endereço</th></tr></thead>';
+  const tbC=el('tbody'); state.clientes.forEach(c=>{const tr=el('tr',{});
+    tr.appendChild(el('td',{},c.nome)); tr.appendChild(el('td',{},c.telefone||''));
+    tr.appendChild(el('td',{},c.nascimento||'')); tr.appendChild(el('td',{},c.cpf||'')); tr.appendChild(el('td',{},c.endereco||'')); tbC.appendChild(tr)});
+  tableC.appendChild(tbC); listC.appendChild(tableC);
+  wrap.appendChild(quick); wrap.appendChild(list); wrap.appendChild(listC); setView(wrap) }
+function NovoClienteView(){const c=el('div',{class:'card'}); c.appendChild(el('h2',{},'Novo Cliente'));
+  const nome=el('input',{placeholder:'Nome completo*'}); const telefone=el('input',{placeholder:'Telefone (WhatsApp)'});
+  const nascimento=el('input',{type:'date'}); const cpf=el('input',{placeholder:'CPF'});
+  const endereco=el('input',{placeholder:'Endereço (rua, número, bairro)'});
+  c.appendChild(el('label',{},'Nome completo*')); c.appendChild(nome);
+  c.appendChild(el('label',{},'Telefone')); c.appendChild(telefone);
+  c.appendChild(el('label',{},'Data de nascimento')); c.appendChild(nascimento);
+  c.appendChild(el('label',{},'CPF')); c.appendChild(cpf);
+  c.appendChild(el('label',{},'Endereço')); c.appendChild(endereco);
+  const salvar=el('button',{class:'btn primary',onclick:()=>{ if(!nome.value.trim()) return alert('Informe o nome.');
+    const cl={id:Date.now(),nome:nome.value.trim(),telefone:telefone.value.trim(),nascimento:nascimento.value,cpf:cpf.value.trim(),endereco:endereco.value.trim()};
+    state.clientes.push(cl); S.set('clientes',state.clientes); alert('Cliente cadastrado!'); HomeView(); }},'Salvar');
+  c.appendChild(el('div',{class:'actions'},[salvar,el('button',{class:'btn',onclick:HomeView},'Voltar')])); setView(c) }
+function NovaOSView(){ if(state.clientes.length===0){ if(confirm('Você ainda não tem clientes. Quer cadastrar um agora?')) return NovoClienteView(); }
+  const card=el('div',{class:'card'}); card.appendChild(el('h2',{},'Nova Ordem de Serviço'));
+  const cliente=el('select',{},[el('option',{value:''},'Selecione um cliente...')].concat(state.clientes.map(c=>el('option',{value:String(c.id)},c.nome))));
+  const equipamento=el('input',{placeholder:'Equipamento (ex.: Samsung A52)'});
+  const defeito=el('textarea',{placeholder:'Defeito relatado'});
+  const servico=el('textarea',{placeholder:'Serviço executado / a executar'});
+  const valor=el('input',{type:'number',step:'0.01',placeholder:'Valor (R$)'});
+  const observacao=el('textarea',{placeholder:'Observações'});
+  const status=el('select',{},[el('option',{value:'ABERTA'},'ABERTA'),el('option',{value:'ANDAMENTO'},'ANDAMENTO'),el('option',{value:'FINALIZADA'},'FINALIZADA')]);
+  card.appendChild(el('label',{},'Cliente*')); card.appendChild(cliente);
+  card.appendChild(el('label',{},'Equipamento*')); card.appendChild(equipamento);
+  card.appendChild(el('label',{},'Defeito relatado*')); card.appendChild(defeito);
+  card.appendChild(el('label',{},'Serviço executado')); card.appendChild(servico);
+  card.appendChild(el('label',{},'Valor (R$)')); card.appendChild(valor);
+  card.appendChild(el('label',{},'Observações')); card.appendChild(observacao);
+  card.appendChild(el('label',{},'Status')); card.appendChild(status);
+  const canvas=el('canvas',{style:'width:100%;height:160px;background:#fff;border-radius:8px'}); card.appendChild(el('label',{},'Assinatura do cliente')); card.appendChild(canvas);
+  let sigPad; setTimeout(()=>{const ratio=Math.max(window.devicePixelRatio||1,1); canvas.width=canvas.offsetWidth*ratio; canvas.height=160*ratio;
+    const ctx=canvas.getContext('2d'); ctx.scale(ratio,ratio); sigPad=new SignaturePad(canvas,{backgroundColor:'#fff',penColor:'#000'});},50);
+  const salvar=el('button',{class:'btn primary',onclick:()=>{
+    if(!cliente.value||!equipamento.value.trim()||!defeito.value.trim()) return alert('Preencha cliente, equipamento e defeito.');
+    const cl=state.clientes.find(c=>String(c.id)===cliente.value); const numero=(state.ordens[state.ordens.length-1]?.numero||0)+1;
+    const assinatura=sigPad && !sigPad.isEmpty()?canvas.toDataURL('image/png'):null;
+    const os={numero,data:new Date().toISOString().slice(0,10),clienteId:cl.id,clienteNome:cl.nome,clienteTelefone:cl.telefone,clienteEndereco:cl.endereco,
+      equipamento:equipamento.value.trim(),defeito:defeito.value.trim(),servico:servico.value.trim(),valor:valor.value||'0',observacao:observacao.value.trim(),
+      status:status.value,assinatura}; state.ordens.push(os); S.set('ordens',state.ordens); alert('O.S. criada!'); VerOSView(numero);
+  }},'Salvar O.S.');
+  card.appendChild(el('div',{class:'actions'},[el('button',{class:'btn',onclick:()=>sigPad&&sigPad.clear()},'Limpar assinatura'),salvar,el('button',{class:'btn',onclick:HomeView},'Cancelar')]));
+  setView(card) }
+function VerOSView(numero){ const os=state.ordens.find(o=>o.numero===numero); if(!os) return HomeView();
+  const card=el('div',{class:'card'}); card.appendChild(el('h2',{},`O.S. #${String(os.numero).padStart(4,'0')}`));
+  const grid=el('div',{class:'row'}), left=el('div',{}), right=el('div',{});
+  left.innerHTML=`<div><strong>Cliente:</strong> ${os.clienteNome}</div>
+  <div class="notice">${os.clienteEndereco||''} • ${os.clienteTelefone||''}</div>
+  <div><strong>Equipamento:</strong> ${os.equipamento}</div>
+  <div><strong>Defeito:</strong> ${os.defeito}</div>
+  <div><strong>Serviço:</strong> ${os.servico||'-'}</div>
+  <div><strong>Valor:</strong> R$ ${(Number(os.valor)||0).toFixed(2)}</div>
+  <div><strong>Status:</strong> ${os.status}</div>
+  <div><strong>Data:</strong> ${os.data}</div>`;
+  right.innerHTML=`<div><strong>Assinatura do cliente</strong></div>
+  ${os.assinatura?`<img src="${os.assinatura}" style="background:#fff;border-radius:8px;max-width:100%;height:160px;object-fit:contain;border:1px solid var(--border)"/>`:'<div class="notice">Sem assinatura</div>'}
+  <hr/><div class="notice">Termo de Garantia e Armazenamento está incluso no PDF.</div>`;
+  grid.appendChild(left); grid.appendChild(right); card.appendChild(grid);
+  card.appendChild(el('div',{class:'actions'},[el('button',{class:'btn',onclick:()=>gerarPDF(os)},'Gerar PDF (duas vias)'),
+    el('button',{class:'btn',onclick:()=>enviarWhatsApp(os)},'Enviar via WhatsApp'), el('button',{class:'btn',onclick:HomeView},'Voltar')]));
+  card.appendChild(el('hr'));
+  const termo=`A garantia será automaticamente cancelada nas seguintes situações:
+- Quando o aparelho for apresentado com a peça reparada danificada, trincada ou quebrada;
+- Quando o aparelho for molhado após o conserto;
+- Quando o aparelho for aberto ou manipulado por terceiros após o reparo feito pela Repara Tech.
+
+A não apresentação deste documento (O.S. original) invalida a garantia.
+
+Após o prazo de 90 dias do reparo, caso o aparelho ainda esteja sob posse da Repara Tech, será cobrada uma taxa de armazenamento diária de R$ 5,00, conforme previsto no Código Civil Brasileiro – Lei nº 10.406/2002, artigo 1.193.
+
+Se, após 120 dias, o cliente não fizer a retirada, a Repara Tech poderá desfazer-se do aparelho, incluindo sua venda para cobrir os custos do reparo e armazenamento.`;
+  card.appendChild(el('div',{class:'card'},[el('h3',{},'Termo de Garantia e Armazenamento'), el('pre',{style:'white-space:pre-wrap'},termo)]));
+  setView(card) }
+function gerarPDF(os){ const { jsPDF } = window.jspdf; const doc = new jsPDF();
+  const termo=`Termo de Garantia e Armazenamento
+
+A garantia será automaticamente cancelada nas seguintes situações:
+• Quando o aparelho for apresentado com a peça reparada danificada, trincada ou quebrada;
+• Quando o aparelho for molhado após o conserto;
+• Quando o aparelho for aberto ou manipulado por terceiros após o reparo feito pela Repara Tech.
+
+A não apresentação deste documento (O.S. original) invalida a garantia.
+
+Após o prazo de 90 dias do reparo, caso o aparelho ainda esteja sob posse da Repara Tech, será cobrada uma taxa de armazenamento diária de R$ 5,00, conforme previsto no Código Civil Brasileiro – Lei nº 10.406/2002, artigo 1.193.
+
+Se, após 120 dias, o cliente não fizer a retirada, a Repara Tech poderá desfazer-se do aparelho, incluindo sua venda para cobrir os custos do reparo e armazenamento.`;
+  function via(offsetY, tag){
+    doc.setFont('helvetica','bold'); doc.setFontSize(14);
+    doc.text(`Repara Tech - O.S. #${String(os.numero).padStart(4,'0')} (${tag})`, 14, offsetY+14);
+    doc.setFont('helvetica',''); doc.setFontSize(10);
+    doc.text(`Cliente: ${os.clienteNome}`, 14, offsetY+24);
+    doc.text(`Endereço: ${os.clienteEndereco||'-'}`, 14, offsetY+30);
+    doc.text(`Telefone: ${os.clienteTelefone||'-'}`, 120, offsetY+30);
+    doc.text(`Equipamento: ${os.equipamento}`, 14, offsetY+40);
+    doc.text(`Defeito: ${os.defeito}`, 14, offsetY+46);
+    doc.text(`Serviço: ${os.servico||'-'}`, 14, offsetY+52);
+    doc.text(`Valor (R$): ${(Number(os.valor)||0).toFixed(2)}    Status: ${os.status}    Data: ${os.data}`, 14, offsetY+58);
+    doc.line(14, offsetY+62, 196, offsetY+62);
+    doc.text('Termo de Garantia e Armazenamento:', 14, offsetY+70);
+    const split = doc.splitTextToSize(termo, 182); doc.text(split, 14, offsetY+76);
+    doc.line(14, offsetY+120, 90, offsetY+120); doc.text('Assinatura do Cliente', 30, offsetY+126);
+    if(os.assinatura){ try{ doc.addImage(os.assinatura,'PNG',14,offsetY+98,60,20);}catch(e){} }
+  }
+  via(0,'Via do Cliente'); doc.line(10, 140, 200, 140); via(145,'Via da Loja'); doc.save(`OS_${String(os.numero).padStart(4,'0')}.pdf`) }
+function enviarWhatsApp(os){
+  const resumo=`Repara Tech - O.S. #${String(os.numero).padStart(4,'0')}
+Cliente: ${os.clienteNome}
+Equipamento: ${os.equipamento}
+Defeito: ${os.defeito}
+Serviço: ${os.servico||'-'}
+Valor: R$ ${(Number(os.valor)||0).toFixed(2)}
+Status: ${os.status}
+Data: ${os.data}
+
+Termo: Garantia cancelada em caso de quebra, molhado ou abertura por terceiros. Após 90 dias, taxa de R$5/dia; após 120 dias, podemos desfazer-nos do aparelho para cobrir custos.`;
+  window.open('https://wa.me/?text='+encodeURIComponent(resumo),'_blank') }
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').then(()=>{
+  document.getElementById('pwaStatus').textContent='PWA ativo'}).catch(()=>{document.getElementById('pwaStatus').textContent='PWA indisponível'}) }
+if(localStorage.getItem('session')) HomeView(); else LoginView();
+</script>
+</body>
+</html>
